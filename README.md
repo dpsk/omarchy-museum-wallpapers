@@ -5,6 +5,10 @@ slow museum walk: an endless supply of public-domain paintings from museums
 worldwide, a new one every hour (or whenever you like), with the title,
 artist, year, museum and a short story one click away.
 
+![Four landscapes in turn as the wallpaper (Corot, Van Gogh, Turner, Friedrich), each framed by a blurred copy of itself, with the card showing the title, artist, museum and the painting's story](https://nikaliuk.in/media/demo/omarchy-en.gif)
+
+<sub>The same walk with the interface in Russian: [omarchy-ru.gif](https://nikaliuk.in/media/demo/omarchy-ru.gif).</sub>
+
 - **Endless and high-resolution.** Tens of thousands of paintings listed on
   Wikidata, shown from their Wikimedia Commons scans, many of them
   [Google Art Project](https://commons.wikimedia.org/wiki/Category:Google_Art_Project)
