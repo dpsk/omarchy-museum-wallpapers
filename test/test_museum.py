@@ -1130,6 +1130,56 @@ class SwitchTest(unittest.TestCase):
         museum.prune(self.config)
         self.assertFalse(old.exists())
 
+    def test_the_new_framed_copy_survives_a_link_that_lags_behind(self):
+        # Omarchy 4.6: the shell repoints the link after omarchy-theme-bg-set returns.
+        display = self.cache / "display"
+        display.mkdir()
+        old, new = display / "commons-1.blur.3840x2160.jpg", display / "commons-2.blur.3840x2160.jpg"
+        old.write_bytes(b"old")
+        new.write_bytes(b"new")
+        self.set_link(old)
+        museum.prune(self.config, previous=old, shown=new)
+        self.assertTrue(new.exists())
+        self.assertTrue(old.exists())
+
+    def test_setting_the_background_waits_for_the_link(self):
+        new = self.cache / "commons-2.jpg"
+        new.write_bytes(b"new")
+        timers = []
+
+        def later(*_args, **_kwargs):
+            timers.append(threading.Timer(0.2, self.set_link, [new]))
+            timers[-1].start()
+
+        with mock.patch.object(museum.subprocess, "run", side_effect=later), mock.patch.object(museum, "LINK_WAIT", 5):
+            museum.set_background(new)
+        self.addCleanup(timers[0].join)
+        self.assertEqual(museum.current_background(), new)
+        with mock.patch.object(museum.subprocess, "run"), mock.patch.object(museum, "LINK_WAIT", 0.1):
+            museum.set_background(self.cache / "commons-3.jpg")  # a link that never moves does not hang
+
+    def test_a_switch_keeps_what_it_set_while_the_link_lags(self):
+        config = museum.normalize_config({**self.config, "fit": "blur"})
+        key = museum.queue_key(config)
+        display = self.cache / "display"
+        display.mkdir()
+        old = display / "commons-1.blur.3840x2160.jpg"
+        old.write_bytes(b"old")
+        self.set_link(old)
+        with mock.patch.object(museum.subprocess, "run", side_effect=self.fake_magick), \
+             mock.patch.object(museum, "set_background"):  # the link stays on the old copy
+            for name in ("commons-21", "commons-22"):
+                museum.prerender(self.queue_image(name, key, 1000), config)
+            museum.switch(config)
+            first = Path(museum.read_json(self.state / "state.json")["image"])
+            self.assertTrue(first.exists())
+            # A second switch before the shell got to the first: it may still show it.
+            museum.switch(config)
+            second = Path(museum.read_json(self.state / "state.json")["image"])
+        self.assertNotEqual(first, second)
+        self.assertTrue(first.exists())
+        self.assertTrue(second.exists())
+
     def test_a_docked_laptop_reframes_the_painting_on_screen(self):
         painting = self.cache / "commons-5.jpg"
         painting.write_bytes(b"jpg")

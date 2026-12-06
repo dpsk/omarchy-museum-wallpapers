@@ -44,7 +44,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 PLUGIN_ID = "io.github.dpsk.museum-wallpapers"
-VERSION = "0.1.4"
+VERSION = "0.1.5"
 USER_AGENT = f"omarchy-museum-wallpapers/{VERSION} (https://github.com/dpsk/omarchy-museum-wallpapers)"
 
 COMMONS_API = os.environ.get("MUSEUM_WALLPAPERS_COMMONS_API", "https://commons.wikimedia.org/w/api.php")
@@ -137,6 +137,8 @@ QUEUE = CACHE / "queue"
 DISPLAY = CACHE / "display"
 CURRENT_LINK = HOME / ".local/state/omarchy/current/background"
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+# How long to wait for the shell to repoint the background link after a change.
+LINK_WAIT = 3.0
 
 
 # Interface text (strings.json, next to this file): popup, notifications and
@@ -1346,6 +1348,13 @@ def show(painting, config):
 
 def set_background(path):
     subprocess.run(["omarchy-theme-bg-set", str(path)], check=True, stdout=subprocess.DEVNULL)
+    # Since Omarchy 4.6 the shell repoints the background link itself, after
+    # omarchy-theme-bg-set has returned. Give it a moment, so the status
+    # printed next describes the new painting; prune() does not rely on it.
+    target = os.path.realpath(path)
+    deadline = time.monotonic() + LINK_WAIT
+    while str(current_background()) != target and time.monotonic() < deadline:
+        time.sleep(0.05)
 
 
 def saved_index(config):
@@ -1399,20 +1408,26 @@ def status(config, error=None):
     }
 
 
-def prune(config, previous=None):
+def prune(config, previous=None, shown=None, pending=None):
+    """Drop what is no longer needed. `shown` is the file just set as the
+    background: the link may not name it yet (the shell repoints it on its
+    own time), so neither it nor its original is judged by the link.
+    `pending` is the file set before that one, which the shell may still be
+    about to show if its change was queued."""
     images = sorted(CACHE.glob("commons-*.jpg"), key=lambda p: p.stat().st_mtime, reverse=True)
-    current, shown = current_painting(), current_background()
+    current, linked = current_painting(), current_background()
+    just_set = shown.name.split(".")[0] if shown else None
     for image in images[config["cacheSize"]:]:
-        if image != current:
+        if image != current and image.stem != just_set:
             image.unlink(missing_ok=True)
             image.with_suffix(".json").unlink(missing_ok=True)
     # Framed copies stay for the painting on screen and for every queued one
     # (framed ahead by the prefetcher).
-    keep = {current.stem} if current else set()
+    keep = {stem for stem in (current.stem if current else None, just_set) if stem}
     keep |= {queued.stem for queued in QUEUE.glob("*.jpg")} if QUEUE.exists() else set()
     for framed in DISPLAY.glob("*.jpg") if DISPLAY.exists() else []:
         # `previous` was on screen a moment ago: the shell still fades from it.
-        if framed not in (shown, previous) and framed.name.split(".")[0] not in keep:
+        if framed not in (linked, shown, previous, pending) and framed.name.split(".")[0] not in keep:
             framed.unlink(missing_ok=True)
     # Pools whose filter or painter list changed are never read again.
     pools = CACHE / "pools"
@@ -1478,7 +1493,8 @@ def refit(config):
         return
     write_json(STATE / "state.json", {**state, "image": os.path.realpath(shown), "original": os.path.realpath(painting),
                                       "fit": config["fit"], "screen": screen_key()})
-    prune(config)
+    # The image recorded before may be a switch the shell has yet to show.
+    prune(config, shown=shown, pending=Path(state["image"]) if state.get("image") else None)
 
 
 def owns(path, config):
@@ -1555,6 +1571,7 @@ def switch(config):
     minute tick does not retry until the next interval."""
     error, error_kind = "", ""
     previous = current_background()
+    recorded = read_json(STATE / "state.json", {}).get("image")
     image = queued(config) or wait_for_download(config)
     if not image:
         try:
@@ -1595,7 +1612,7 @@ def switch(config):
         error, error_kind = t("err_filter", config["language"], detail=filter_error), "filter"
         report(error, error_kind)
     record(shown, error, error_kind, original=target, fit=config["fit"])
-    prune(config, previous)
+    prune(config, previous, shown=shown, pending=Path(recorded) if recorded else None)
     if config["notifyOnChange"]:
         spawn_notify()
     return error

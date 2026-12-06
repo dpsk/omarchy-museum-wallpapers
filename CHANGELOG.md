@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5 — 2026-12-06
+
+- Fixed for Omarchy 4.6: with a framed fit (`blur`, the default, `wall`, or
+  `auto` when it frames) the plugin deleted the picture it had just set,
+  because the shell now repoints the background link on its own time. The
+  desktop placard and the card went missing ("not from Museum Wallpapers")
+  and the wallpaper could fail to load.
+
 ## 0.1.4 — 2026-11-06
 
 - Prefer paintings described in your language: a new setting shows those with
